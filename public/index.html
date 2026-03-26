@@ -1,0 +1,605 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BIST30 ML Terminal</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --f: 'IBM Plex Mono', 'Consolas', monospace; --bg: #000; --bg1: #080810; --bg2: #101018; --border: #1c1c28; --white: #d4d4dc; --off: #a0a0ac; --dim: #606070; --muted: #404050; --amber: #ff9800; --green: #26a69a; --red: #ef5350; --blue: #42a5f5; --cyan: #26c6da; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--white); font-family: var(--f); font-size: 11px; }
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  .pulse { animation: pulse 2s infinite; }
+  select option { background: var(--bg1); color: var(--white); }
+  input::placeholder { color: var(--muted); }
+
+  .topbar { display:flex; justify-content:space-between; align-items:center; padding:5px 12px; border-bottom:1px solid var(--border); background:var(--bg1); }
+  .breadth { display:grid; grid-template-columns:repeat(7,1fr); border-bottom:1px solid var(--border); background:var(--bg1); }
+  .breadth > div { text-align:center; padding:5px 0; border-right:1px solid var(--border); }
+  .breadth > div:last-child { border-right:none; }
+  .controls { display:flex; align-items:center; gap:6px; padding:5px 12px; border-bottom:1px solid var(--border); background:var(--bg1); }
+  .btn { background:var(--bg2); border:1px solid var(--border); border-radius:1px; padding:2px 8px; font-family:var(--f); font-size:8px; font-weight:600; cursor:pointer; letter-spacing:0.5px; }
+  .filter-btn { background:transparent; border:1px solid var(--border); border-radius:1px; padding:2px 8px; font-family:var(--f); font-size:8px; font-weight:600; cursor:pointer; letter-spacing:0.8px; color:var(--muted); }
+  .filter-btn.active { background:rgba(255,255,255,0.05); }
+
+  .main-grid { display:grid; grid-template-columns:1fr 270px; min-height:calc(100vh - 120px); }
+  .table-wrap { border-right:1px solid var(--border); overflow:auto; }
+  .table-head, .table-row { display:grid; grid-template-columns:64px 1.1fr 76px 56px 44px 44px 100px 1fr 48px 48px 108px; gap:0; padding:4px 8px; align-items:center; min-width:940px; }
+  .table-head { border-bottom:1px solid var(--border); background:var(--bg1); position:sticky; top:0; z-index:5; }
+  .table-head span { font-size:7px; color:var(--amber); letter-spacing:0.6px; font-weight:600; }
+  .table-row { border-bottom:1px solid rgba(28,28,40,0.4); cursor:pointer; transition:background 0.1s; }
+  .table-row:hover { background:var(--bg2); }
+
+  .sidebar { background:var(--bg1); overflow-y:auto; }
+  .sidebar-section { border-bottom:1px solid var(--border); padding:6px 0; }
+  .sidebar-title { font-size:8px; letter-spacing:1px; font-weight:600; padding:0 8px; margin-bottom:3px; }
+
+  .signal-badge { display:inline-flex; align-items:center; gap:4px; }
+  .signal-badge .tag { font-size:10px; font-weight:700; letter-spacing:0.6px; color:#000; padding:1px 6px; border-radius:1px; line-height:15px; }
+  .signal-badge .conf { font-size:9px; }
+
+  .prob-bar { display:flex; height:3px; border-radius:1px; overflow:hidden; background:var(--bg); }
+  .prob-bar > div { transition: width 0.3s; }
+
+  .statusbar { display:flex; justify-content:space-between; align-items:center; padding:2px 12px; border-top:1px solid var(--border); background:var(--bg1); position:sticky; bottom:0; }
+
+  /* Modal */
+  .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.88); z-index:9999; display:flex; align-items:center; justify-content:center; }
+  .modal { background:var(--bg1); border:1px solid var(--border); width:min(760px,96vw); max-height:92vh; overflow-y:auto; border-radius:2px; }
+  .modal-bar { display:flex; justify-content:space-between; align-items:center; padding:8px 14px; border-bottom:1px solid var(--border); background:var(--bg); }
+
+  /* Loading */
+  .loading { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .progress-bar { width:300px; height:3px; background:var(--bg2); border-radius:1px; overflow:hidden; margin-bottom:8px; }
+  .progress-bar .fill { height:100%; transition:width 0.3s; border-radius:1px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+// ═══════════════════════════════════════════════════════════════
+// BIST30 ML TERMINAL — LOCAL DEPLOYMENT VERSION
+// Real Yahoo Finance data via server-side API. Zero CORS.
+// ═══════════════════════════════════════════════════════════════
+
+const BIST30 = [
+  {s:"AKBNK",n:"Akbank",sec:"Banking"},{s:"ARCLK",n:"Arçelik",sec:"Consumer"},
+  {s:"ASELS",n:"Aselsan",sec:"Defense"},{s:"BIMAS",n:"BİM Mağazalar",sec:"Retail"},
+  {s:"EKGYO",n:"Emlak Konut GYO",sec:"REIT"},{s:"EREGL",n:"Ereğli Demir Çelik",sec:"Steel"},
+  {s:"FROTO",n:"Ford Otosan",sec:"Auto"},{s:"GARAN",n:"Garanti BBVA",sec:"Banking"},
+  {s:"GUBRF",n:"Gübre Fabrikaları",sec:"Chemical"},{s:"HEKTS",n:"Hektaş",sec:"Chemical"},
+  {s:"ISCTR",n:"İş Bankası",sec:"Banking"},{s:"KCHOL",n:"Koç Holding",sec:"Holding"},
+  {s:"KOZAA",n:"Koza Altın",sec:"Mining"},{s:"KOZAL",n:"Koza Anadolu Metal",sec:"Mining"},
+  {s:"KRDMD",n:"Kardemir",sec:"Steel"},{s:"MGROS",n:"Migros",sec:"Retail"},
+  {s:"ODAS",n:"Odaş Elektrik",sec:"Energy"},{s:"PETKM",n:"Petkim",sec:"Petrochem"},
+  {s:"PGSUS",n:"Pegasus",sec:"Airline"},{s:"SAHOL",n:"Sabancı Holding",sec:"Holding"},
+  {s:"SASA",n:"SASA Polyester",sec:"Chemical"},{s:"SISE",n:"Şişecam",sec:"Glass"},
+  {s:"TAVHL",n:"TAV Havalimanları",sec:"Airport"},{s:"TCELL",n:"Turkcell",sec:"Telecom"},
+  {s:"THYAO",n:"Türk Hava Yolları",sec:"Airline"},{s:"TKFEN",n:"Tekfen Holding",sec:"Holding"},
+  {s:"TOASO",n:"Tofaş",sec:"Auto"},{s:"TUPRS",n:"Tüpraş",sec:"Refining"},
+  {s:"VESTL",n:"Vestel",sec:"Electronics"},{s:"YKBNK",n:"Yapı Kredi",sec:"Banking"},
+];
+const BIST_MAP = {}; BIST30.forEach(t => BIST_MAP[t.s] = t);
+
+// ─── Market Status ───
+function getMarketStatus() {
+  const now = new Date();
+  const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+  const ist = new Date(utc + 3 * 3600000);
+  const day = ist.getDay(), hour = ist.getHours(), min = ist.getMinutes();
+  const t = hour * 100 + min;
+  const open = day >= 1 && day <= 5 && t >= 1000 && t <= 1810;
+  const pre = day >= 1 && day <= 5 && t >= 900 && t < 1000;
+  return {
+    isOpen: open, isPreMarket: pre,
+    status: open ? "OPEN" : pre ? "PRE-MKT" : "CLOSED",
+    color: open ? "var(--green)" : pre ? "#fdd835" : "var(--red)",
+    ist: ist.toLocaleTimeString("tr-TR", {hour:"2-digit",minute:"2-digit",second:"2-digit"})
+  };
+}
+
+// ─── Technical Indicators ───
+const SMA = (d,p) => d.length<p?null:d.slice(-p).reduce((a,x)=>a+x.c,0)/p;
+const EMA = (v,p) => {if(v.length<p)return null;const k=2/(p+1);let e=v.slice(0,p).reduce((a,b)=>a+b,0)/p;for(let i=p;i<v.length;i++)e=v[i]*k+e*(1-k);return e;};
+const RSI = (d,p=14) => {if(d.length<p+1)return 50;let g=0,l=0;for(let i=d.length-p;i<d.length;i++){const x=d[i].c-d[i-1].c;x>0?g+=x:l-=x;}return l===0?100:100-100/(1+g/l);};
+const BB = (d,p=20) => {if(d.length<p)return{pctB:.5,width:.03};const sl=d.slice(-p);const m=sl.reduce((a,x)=>a+x.c,0)/p;const sd=Math.sqrt(sl.reduce((a,x)=>a+(x.c-m)**2,0)/p);const u=m+2*sd,lo=m-2*sd;const pr=d[d.length-1].c;return{pctB:sd>0?(pr-lo)/(u-lo):.5,width:m>0?(u-lo)/m:.03,upper:u,lower:lo,mid:m};};
+const ATR = (d,p=14) => {if(d.length<p+1)return 0;let s=0;for(let i=d.length-p;i<d.length;i++)s+=Math.max(d[i].h-d[i].l,Math.abs(d[i].h-d[i-1].c),Math.abs(d[i].l-d[i-1].c));return s/p;};
+const MACD = (d) => {if(d.length<26)return{line:0,signal:0,hist:0};const c=d.map(x=>x.c);const e12=EMA(c,12),e26=EMA(c,26);const line=e12-e26;const ser=[];const k1=2/13,k2=2/27;let a=c.slice(0,12).reduce((x,y)=>x+y)/12,b=c.slice(0,26).reduce((x,y)=>x+y)/26;for(let i=26;i<c.length;i++){a=c[i]*k1+a*(1-k1);b=c[i]*k2+b*(1-k2);ser.push(a-b);}const sig=ser.length>=9?EMA(ser,9)||0:0;return{line,signal:sig,hist:line-sig};};
+const STOCH = (d,p=14) => {if(d.length<p)return{k:50,d:50};const kv=[];for(let i=Math.max(0,d.length-p-3);i<=d.length-p;i++){const sl=d.slice(i,i+p);const hi=Math.max(...sl.map(x=>x.h)),lo=Math.min(...sl.map(x=>x.l));kv.push(hi-lo>0?((d[i+p-1].c-lo)/(hi-lo))*100:50);}return{k:kv[kv.length-1],d:kv.slice(-3).reduce((a,b)=>a+b,0)/Math.min(3,kv.length)};};
+const WR = (d,p=14) => {if(d.length<p)return-50;const sl=d.slice(-p);const hi=Math.max(...sl.map(x=>x.h)),lo=Math.min(...sl.map(x=>x.l));return hi-lo>0?((hi-d[d.length-1].c)/(hi-lo))*-100:-50;};
+
+// ─── Feature Extraction ───
+function extractFeatures(d, idx) {
+  if (idx < 52 || idx >= d.length) return null;
+  const w = d.slice(0, idx + 1), pr = w[w.length-1].c;
+  const ma20 = SMA(w,20), ma50 = SMA(w,50);
+  if (!ma20 || !ma50) return null;
+  const cls = w.map(x=>x.c), e12 = EMA(cls,12), e26 = EMA(cls,26);
+  const r = RSI(w), bb = BB(w), at = ATR(w), mc = MACD(w), st = STOCH(w), wr = WR(w);
+  const avgV = w.slice(-20).reduce((a,x)=>a+x.v,0)/20;
+  const vr = avgV>0?w[w.length-1].v/avgV:1;
+  const m5 = idx>=5?(pr-d[idx-5].c)/d[idx-5].c:0;
+  const m10 = idx>=10?(pr-d[idx-10].c)/d[idx-10].c:0;
+  const clamp = (v,lo,hi) => Math.max(lo,Math.min(hi,v));
+  return [r/100, clamp(bb.pctB,-0.5,1.5), clamp(bb.width*10,0,2), clamp((at/pr)*10,0,2),
+    clamp(pr>0?mc.hist/pr*100:0,-1,1), st.k/100, (wr+100)/100, clamp(vr-1,-1,2),
+    clamp(m5*10,-2,2), clamp(m10*5,-2,2), clamp((pr-ma20)/ma20*5,-2,2),
+    clamp((pr-ma50)/ma50*3,-2,2), (e12&&e26)?(e12>e26?1:0):0.5, mc.line>mc.signal?1:0, ma20>ma50?1:0];
+}
+function makeLabel(d, idx, h=5, th=0.02) {
+  if (idx+h>=d.length) return null;
+  const ret = (d[idx+h].c-d[idx].c)/d[idx].c;
+  return ret>th?0:ret<-th?2:1;
+}
+
+// ─── Neural Network ───
+function xavier(r,c){const l=Math.sqrt(6/(r+c));return Array.from({length:r},()=>Array.from({length:c},()=>(Math.random()*2-1)*l));}
+class NN {
+  constructor(nIn=15,h1=16,h2=8,nOut=3){
+    this.nIn=nIn;this.h1=h1;this.h2=h2;this.nOut=nOut;
+    this.W1=xavier(nIn,h1);this.b1=new Float64Array(h1);
+    this.W2=xavier(h1,h2);this.b2=new Float64Array(h2);
+    this.W3=xavier(h2,nOut);this.b3=new Float64Array(nOut);
+    this.vW1=Array.from({length:nIn},()=>new Float64Array(h1));this.vb1=new Float64Array(h1);
+    this.vW2=Array.from({length:h1},()=>new Float64Array(h2));this.vb2=new Float64Array(h2);
+    this.vW3=Array.from({length:h2},()=>new Float64Array(nOut));this.vb3=new Float64Array(nOut);
+    this.losses=[];this.trainAcc=0;this.testAcc=0;
+  }
+  forward(x){
+    const z1=new Float64Array(this.h1);for(let j=0;j<this.h1;j++){let s=this.b1[j];for(let i=0;i<this.nIn;i++)s+=x[i]*this.W1[i][j];z1[j]=s;}
+    const a1=z1.map(v=>v>0?v:0);
+    const z2=new Float64Array(this.h2);for(let j=0;j<this.h2;j++){let s=this.b2[j];for(let i=0;i<this.h1;i++)s+=a1[i]*this.W2[i][j];z2[j]=s;}
+    const a2=z2.map(v=>v>0?v:0);
+    const z3=new Float64Array(this.nOut);for(let j=0;j<this.nOut;j++){let s=this.b3[j];for(let i=0;i<this.h2;i++)s+=a2[i]*this.W3[i][j];z3[j]=s;}
+    const mx=Math.max(...z3);const ex=Array.from(z3,v=>Math.exp(v-mx));const sm=ex.reduce((a,b)=>a+b,0);
+    return{x,z1,a1,z2,a2,probs:ex.map(v=>v/sm)};
+  }
+  train(X,Y,epochs=35,bs=16,lr=0.008,lam=0.0004,mom=0.92){
+    const n=X.length;if(!n)return;this.losses=[];
+    for(let ep=0;ep<epochs;ep++){
+      const idx=Array.from({length:n},(_,i)=>i);for(let i=n-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[idx[i],idx[j]]=[idx[j],idx[i]];}
+      let epL=0;
+      for(let b=0;b<n;b+=bs){
+        const end=Math.min(b+bs,n),bn=end-b;
+        const gW1=Array.from({length:this.nIn},()=>new Float64Array(this.h1)),gb1=new Float64Array(this.h1);
+        const gW2=Array.from({length:this.h1},()=>new Float64Array(this.h2)),gb2=new Float64Array(this.h2);
+        const gW3=Array.from({length:this.h2},()=>new Float64Array(this.nOut)),gb3=new Float64Array(this.nOut);
+        for(let bi=b;bi<end;bi++){
+          const fw=this.forward(X[idx[bi]]),label=Y[idx[bi]];
+          epL+=-Math.log(Math.max(fw.probs[label],1e-12));
+          const dz3=fw.probs.map((p,i)=>i===label?p-1:p);
+          for(let i=0;i<this.h2;i++)for(let j=0;j<this.nOut;j++)gW3[i][j]+=fw.a2[i]*dz3[j];
+          for(let j=0;j<this.nOut;j++)gb3[j]+=dz3[j];
+          const da2=new Float64Array(this.h2);for(let i=0;i<this.h2;i++)for(let j=0;j<this.nOut;j++)da2[i]+=dz3[j]*this.W3[i][j];
+          const dz2=da2.map((v,i)=>fw.z2[i]>0?v:0);
+          for(let i=0;i<this.h1;i++)for(let j=0;j<this.h2;j++)gW2[i][j]+=fw.a1[i]*dz2[j];
+          for(let j=0;j<this.h2;j++)gb2[j]+=dz2[j];
+          const da1=new Float64Array(this.h1);for(let i=0;i<this.h1;i++)for(let j=0;j<this.h2;j++)da1[i]+=dz2[j]*this.W2[i][j];
+          const dz1=da1.map((v,i)=>fw.z1[i]>0?v:0);
+          for(let i=0;i<this.nIn;i++)for(let j=0;j<this.h1;j++)gW1[i][j]+=fw.x[i]*dz1[j];
+          for(let j=0;j<this.h1;j++)gb1[j]+=dz1[j];
+        }
+        const upd=(W,vW,gW,bias,vb,gb,rows,cols)=>{for(let i=0;i<rows;i++)for(let j=0;j<cols;j++){const g=gW[i][j]/bn+lam*W[i][j];vW[i][j]=mom*vW[i][j]-lr*g;W[i][j]+=vW[i][j];}for(let j=0;j<cols;j++){vb[j]=mom*vb[j]-lr*(gb[j]/bn);bias[j]+=vb[j];}};
+        upd(this.W1,this.vW1,gW1,this.b1,this.vb1,gb1,this.nIn,this.h1);
+        upd(this.W2,this.vW2,gW2,this.b2,this.vb2,gb2,this.h1,this.h2);
+        upd(this.W3,this.vW3,gW3,this.b3,this.vb3,gb3,this.h2,this.nOut);
+      }
+      this.losses.push(epL/n);
+    }
+  }
+  predict(x){const{probs}=this.forward(x);const mx=Math.max(...probs);return{cls:probs.indexOf(mx),probs,conf:mx};}
+  evaluate(X,Y){let c=0;for(let i=0;i<X.length;i++)if(this.predict(X[i]).cls===Y[i])c++;return X.length>0?c/X.length:0;}
+}
+
+function trainPipeline(data) {
+  const X=[],Y=[];
+  for(let i=52;i<data.length-5;i++){const f=extractFeatures(data,i);const l=makeLabel(data,i);if(f&&l!==null){X.push(f);Y.push(l);}}
+  if(X.length<30)return null;
+  const split=Math.floor(X.length*0.8),trX=X.slice(0,split),trY=Y.slice(0,split),teX=X.slice(split),teY=Y.slice(split);
+  const nF=trX[0].length,mu=new Float64Array(nF),sig=new Float64Array(nF);
+  for(const r of trX)for(let j=0;j<nF;j++)mu[j]+=r[j];for(let j=0;j<nF;j++)mu[j]/=trX.length;
+  for(const r of trX)for(let j=0;j<nF;j++)sig[j]+=(r[j]-mu[j])**2;for(let j=0;j<nF;j++)sig[j]=Math.sqrt(sig[j]/trX.length)||1;
+  const norm=row=>row.map((v,j)=>(v-mu[j])/sig[j]);
+  const nTrX=trX.map(norm),nTeX=teX.map(norm);
+  const nn=new NN(15,16,8,3);nn.train(nTrX,trY,35,16,0.008,0.0004,0.92);
+  nn.trainAcc=nn.evaluate(nTrX,trY);nn.testAcc=nn.evaluate(nTeX,teY);
+  const curF=extractFeatures(data,data.length-1);if(!curF)return null;
+  const pred=nn.predict(norm(curF));const LABELS=["BUY","HOLD","SELL"];
+  const pr=data[data.length-1].c,prev=data.length>1?data[data.length-2].c:pr;
+  return {
+    signal:LABELS[pred.cls],confidence:pred.conf,
+    probs:{buy:pred.probs[0],hold:pred.probs[1],sell:pred.probs[2]},
+    trainAcc:nn.trainAcc,testAcc:nn.testAcc,trainN:trX.length,testN:teX.length,losses:nn.losses,
+    ind:{price:pr,prevClose:prev,dayChg:(pr-prev)/prev,open:data[data.length-1].o,
+      high:data[data.length-1].h,low:data[data.length-1].l,volume:data[data.length-1].v,
+      ma20:SMA(data,20),ma50:SMA(data,50),rsi:RSI(data),bb:BB(data),atr:ATR(data),atrPct:ATR(data)/pr,
+      macd:MACD(data),stoch:STOCH(data),wr:WR(data),
+      m5:data.length>5?(pr-data[data.length-6].c)/data[data.length-6].c:0,
+      volRatio:(()=>{const av=data.slice(-20).reduce((a,x)=>a+x.v,0)/20;return av>0?data[data.length-1].v/av:1;})()
+    }
+  };
+}
+
+// ─── Formatting ───
+const F = {
+  p: v => v!=null?v.toFixed(2):"—",
+  chg: v => v!=null?(v>=0?"+":"")+(v*100).toFixed(2)+"%":"—",
+  pct: v => v!=null?(v*100).toFixed(1)+"%":"—",
+  n: (v,d=2) => v!=null?v.toFixed(d):"—",
+  vol: v => {if(!v)return"—";if(v>=1e9)return(v/1e9).toFixed(1)+"B";if(v>=1e6)return(v/1e6).toFixed(1)+"M";if(v>=1e3)return(v/1e3).toFixed(0)+"K";return String(v);}
+};
+
+// ═══════════════════════════════════════════════════════════════
+// APP STATE & RENDERING
+// ═══════════════════════════════════════════════════════════════
+const state = {
+  phase: "boot", // boot, fetch, train, ready
+  progress: { msg: "", pct: 0, detail: "" },
+  rawData: {},    // symbol -> [{o,h,l,c,v,date}]
+  results: {},    // symbol -> analysis
+  filter: "ALL",
+  sortBy: "confidence",
+  search: "",
+  selected: null, // stock object for modal
+  stats: { live: 0 },
+  dataSource: "loading",
+  mkt: getMarketStatus(),
+};
+
+let refreshTimer = null;
+
+function render() {
+  const app = document.getElementById("app");
+  if (state.phase !== "ready") {
+    renderLoading(app);
+  } else {
+    renderTerminal(app);
+  }
+}
+
+function renderLoading(el) {
+  const mkt = getMarketStatus();
+  el.innerHTML = `
+    <div class="loading">
+      <div style="font-size:9px;color:var(--amber);letter-spacing:3px;font-weight:600;margin-bottom:16px">BIST30 NEURAL NETWORK TERMINAL</div>
+      <div style="width:300px;height:3px;background:var(--bg2);border-radius:1px;overflow:hidden;margin-bottom:8px">
+        <div style="height:100%;width:${state.progress.pct}%;background:${state.phase==="train"?"var(--amber)":"var(--cyan)"};transition:width 0.2s;border-radius:1px"></div>
+      </div>
+      <div style="font-size:8px;color:var(--amber);letter-spacing:1px">${state.progress.msg}</div>
+      <div style="font-size:9px;color:var(--dim);margin-top:3px">${state.progress.pct}% — ${state.progress.detail}</div>
+      <div style="font-size:8px;color:${mkt.color};margin-top:14px">BORSA ISTANBUL ${mkt.status} — BIGPARA · FOREKS · YAHOO FALLBACK CHAIN</div>
+    </div>
+  `;
+}
+
+function renderTerminal(el) {
+  const mkt = getMarketStatus();
+  const now = new Date();
+  const results = state.results;
+  const vals = Object.values(results);
+  const counts = { buy:0, sell:0, hold:0, total:vals.length };
+  vals.forEach(a => { if(a.signal==="BUY")counts.buy++; else if(a.signal==="SELL")counts.sell++; else counts.hold++; });
+  const avgTest = vals.length ? vals.reduce((a,v)=>a+v.testAcc,0)/vals.length : 0;
+  const avgConf = vals.length ? vals.reduce((a,v)=>a+v.confidence,0)/vals.length : 0;
+
+  // Filter & sort
+  let list = BIST30.filter(t => results[t.s]);
+  if (state.filter !== "ALL") list = list.filter(t => results[t.s].signal === state.filter);
+  if (state.search) list = list.filter(t => t.s.toLowerCase().includes(state.search.toLowerCase()) || t.n.toLowerCase().includes(state.search.toLowerCase()));
+  list.sort((a,b) => {
+    const A=results[a.s],B=results[b.s];
+    if(state.sortBy==="confidence")return B.confidence-A.confidence;
+    if(state.sortBy==="test")return B.testAcc-A.testAcc;
+    if(state.sortBy==="change")return B.ind.dayChg-A.ind.dayChg;
+    if(state.sortBy==="rsi")return A.ind.rsi-B.ind.rsi;
+    if(state.sortBy==="symbol")return a.s.localeCompare(b.s);
+    return 0;
+  });
+
+  // Sectors
+  const sectors = {};
+  BIST30.forEach(t => { const a=results[t.s]; if(!a)return; if(!sectors[t.sec])sectors[t.sec]={buy:0,sell:0,hold:0,chg:0,n:0}; sectors[t.sec].n++; sectors[t.sec].chg+=a.ind.dayChg; if(a.signal==="BUY")sectors[t.sec].buy++; else if(a.signal==="SELL")sectors[t.sec].sell++; else sectors[t.sec].hold++; });
+
+  const sigBadge = (sig, conf) => {
+    const c = sig==="BUY"?"var(--green)":sig==="SELL"?"var(--red)":"var(--amber)";
+    return `<span class="signal-badge"><span class="tag" style="background:${c}">${sig}</span><span class="conf" style="color:${c}">${(conf*100).toFixed(0)}%</span></span>`;
+  };
+
+  const probBar = (p) => `<div class="prob-bar"><div style="width:${p.buy*100}%;background:var(--green)"></div><div style="width:${p.hold*100}%;background:var(--amber)"></div><div style="width:${p.sell*100}%;background:var(--red)"></div></div><div style="display:flex;justify-content:space-between;margin-top:1px"><span style="font-size:7px;color:var(--green)">${(p.buy*100).toFixed(0)}</span><span style="font-size:7px;color:var(--amber)">${(p.hold*100).toFixed(0)}</span><span style="font-size:7px;color:var(--red)">${(p.sell*100).toFixed(0)}</span></div>`;
+
+  // Sparkline SVG
+  const spark = (sym) => {
+    const d = state.rawData[sym];
+    if(!d||d.length<4)return"";
+    const p=d.slice(-30).map(x=>x.c),mn=Math.min(...p),mx=Math.max(...p),r=mx-mn||1;
+    const pos = p[p.length-1]>=p[0];
+    const c = pos?"var(--green)":"var(--red)";
+    const pts = p.map((v,i)=>`${(i/(p.length-1))*100},${26-((v-mn)/r)*22}`).join(" ");
+    return `<svg width="100" height="26" style="display:block"><polyline fill="none" stroke="${c}" stroke-width="1.3" points="${pts}"/><circle cx="100" cy="${26-((p[p.length-1]-mn)/r)*22}" r="2" fill="${c}"/></svg>`;
+  };
+
+  const topBuys = BIST30.filter(t=>results[t.s]?.signal==="BUY").sort((a,b)=>(results[b.s]?.confidence||0)-(results[a.s]?.confidence||0)).slice(0,6);
+  const topSells = BIST30.filter(t=>results[t.s]?.signal==="SELL").sort((a,b)=>(results[b.s]?.confidence||0)-(results[a.s]?.confidence||0)).slice(0,6);
+
+  el.innerHTML = `
+    <!-- TOP BAR -->
+    <div class="topbar">
+      <div style="display:flex;align-items:center;gap:12px">
+        <span style="font-size:11px;font-weight:700;color:var(--amber);letter-spacing:1px">BIST30</span>
+        <span style="font-size:9px;color:var(--dim)">NEURAL NETWORK TERMINAL</span>
+        <div style="display:flex;align-items:center;gap:4px;background:${mkt.color}12;border:1px solid ${mkt.color}33;border-radius:2px;padding:1px 7px">
+          <div style="width:5px;height:5px;border-radius:50%;background:${mkt.color}" class="${mkt.isOpen?'pulse':''}"></div>
+          <span style="font-size:8px;font-weight:700;color:${mkt.color};letter-spacing:0.8px">BORSA ${mkt.status}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:3px">
+          <div style="width:5px;height:5px;border-radius:50%;background:var(--green)" class="pulse"></div>
+          <span style="font-size:8px;color:var(--green)">${state.stats.live} STOCKS · ${(state.dataSource || "loading").toUpperCase()}</span>
+        </div>
+        ${mkt.isOpen?'<span style="font-size:7px;color:var(--cyan)">AUTO-REFRESH 60s</span>':''}
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <span style="font-size:8px;color:var(--dim)">IST ${mkt.ist}</span>
+        <span style="font-size:9px;color:var(--dim)">${now.toLocaleDateString("tr-TR",{weekday:"short",year:"numeric",month:"short",day:"numeric"})}</span>
+        <span style="font-size:10px;color:var(--off);font-weight:600">${now.toLocaleTimeString("tr-TR")}</span>
+        <button class="btn" style="color:var(--cyan)" onclick="quickRefresh()">REFRESH</button>
+        <button class="btn" style="color:var(--amber)" onclick="fullRun()">RETRAIN</button>
+      </div>
+    </div>
+
+    <!-- BREADTH -->
+    <div class="breadth">
+      ${[["MODELS",counts.total,"var(--blue)"],["BUY",counts.buy,"var(--green)"],["HOLD",counts.hold,"var(--amber)"],["SELL",counts.sell,"var(--red)"],["AVG CONF",F.pct(avgConf),"var(--amber)"],["AVG TEST",F.pct(avgTest),"var(--cyan)"],[mkt.isOpen?"LIVE":"AFTER-MKT",mkt.isOpen?"SESSION":"ANALYSIS",mkt.isOpen?"var(--green)":"var(--amber)"]].map(([l,v,c])=>`<div><div style="font-size:15px;font-weight:600;color:${c};line-height:1.2">${v}</div><div style="font-size:7px;color:var(--dim);letter-spacing:0.8px;margin-top:1px">${l}</div></div>`).join("")}
+    </div>
+
+    <!-- CONTROLS -->
+    <div class="controls">
+      <input type="text" placeholder="SEARCH..." value="${state.search}" oninput="state.search=this.value;render()" style="background:var(--bg);border:1px solid var(--border);border-radius:1px;padding:3px 7px;color:var(--white);font-size:9px;font-family:var(--f);width:120px;outline:none">
+      ${["ALL","BUY","HOLD","SELL"].map(f=>{const fc=f==="BUY"?"var(--green)":f==="SELL"?"var(--red)":f==="HOLD"?"var(--amber)":"var(--off)";return`<button class="filter-btn ${state.filter===f?'active':''}" style="color:${state.filter===f?fc:'var(--muted)'};border-color:${state.filter===f?fc:'var(--border)'}" onclick="state.filter='${f}';render()">${f}</button>`;}).join("")}
+      <div style="width:1px;height:14px;background:var(--border)"></div>
+      <select onchange="state.sortBy=this.value;render()" style="background:var(--bg);border:1px solid var(--border);border-radius:1px;padding:3px 5px;color:var(--off);font-size:8px;font-family:var(--f);cursor:pointer;outline:none">
+        <option value="confidence" ${state.sortBy==="confidence"?"selected":""}>CONFIDENCE</option>
+        <option value="test" ${state.sortBy==="test"?"selected":""}>TEST ACC</option>
+        <option value="change" ${state.sortBy==="change"?"selected":""}>DAY CHG</option>
+        <option value="rsi" ${state.sortBy==="rsi"?"selected":""}>RSI</option>
+        <option value="symbol" ${state.sortBy==="symbol"?"selected":""}>SYMBOL</option>
+      </select>
+      <span style="margin-left:auto;font-size:8px;color:var(--dim)">${list.length} OF ${counts.total}</span>
+    </div>
+
+    <!-- MAIN GRID -->
+    <div class="main-grid">
+      <!-- TABLE -->
+      <div class="table-wrap">
+        <div class="table-head">
+          ${["TICKER","NAME","LAST","CHG%","RSI","STK","SIGNAL","PROBABILITIES","TRN%","TST%","30D CHART"].map(h=>`<span>${h}</span>`).join("")}
+        </div>
+        ${list.map(stock => {
+          const a = results[stock.s]; if(!a) return "";
+          const ind = a.ind;
+          const chgC = ind.dayChg>=0?"var(--green)":"var(--red)";
+          const rsiC = ind.rsi<30?"var(--green)":ind.rsi>70?"var(--red)":"var(--off)";
+          const stC = ind.stoch.k<20?"var(--green)":ind.stoch.k>80?"var(--red)":"var(--off)";
+          return `<div class="table-row" onclick="openModal('${stock.s}')">
+            <span style="font-size:10px;font-weight:600">${stock.s}</span>
+            <div style="font-size:9px;color:var(--dim);overflow:hidden;white-space:nowrap;text-overflow:ellipsis">${stock.n}</div>
+            <span style="font-size:10px;font-weight:600">₺${F.p(ind.price)}</span>
+            <span style="font-size:9px;font-weight:600;color:${chgC}">${F.chg(ind.dayChg)}</span>
+            <span style="font-size:9px;font-weight:500;color:${rsiC}">${F.n(ind.rsi,0)}</span>
+            <span style="font-size:9px;font-weight:500;color:${stC}">${F.n(ind.stoch.k,0)}</span>
+            <div>${sigBadge(a.signal,a.confidence)}</div>
+            <div style="padding:0 2px">${probBar(a.probs)}</div>
+            <span style="font-size:8px;color:${a.trainAcc>0.55?"var(--green)":"var(--dim)"}">${F.pct(a.trainAcc)}</span>
+            <span style="font-size:8px;color:${a.testAcc>0.42?"var(--cyan)":"var(--red)"}">${F.pct(a.testAcc)}</span>
+            <div>${spark(stock.s)}</div>
+          </div>`;
+        }).join("")}
+        ${list.length===0?'<div style="padding:30px;text-align:center;font-size:9px;color:var(--muted)">NO MATCHING INSTRUMENTS</div>':""}
+      </div>
+
+      <!-- SIDEBAR -->
+      <div class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-title" style="color:var(--amber)">SECTOR BREAKDOWN</div>
+          <div style="display:grid;grid-template-columns:88px 36px 36px 36px 56px;padding:3px 6px;border-bottom:1px solid var(--border)">
+            ${["SECTOR","BUY","HLD","SEL","CHG"].map(h=>`<span style="font-size:7px;color:var(--amber);letter-spacing:0.6px;font-weight:600">${h}</span>`).join("")}
+          </div>
+          ${Object.entries(sectors).sort((a,b)=>(b[1].chg/b[1].n)-(a[1].chg/a[1].n)).map(([sec,d])=>{const avg=d.chg/d.n;return`<div style="display:grid;grid-template-columns:88px 36px 36px 36px 56px;padding:2px 6px;border-bottom:1px solid var(--bg2)"><span style="font-size:9px;color:var(--off)">${sec}</span><span style="font-size:9px;color:${d.buy?"var(--green)":"var(--muted)"}">${d.buy}</span><span style="font-size:9px;color:${d.hold?"var(--amber)":"var(--muted)"}">${d.hold}</span><span style="font-size:9px;color:${d.sell?"var(--red)":"var(--muted)"}">${d.sell}</span><span style="font-size:9px;color:${avg>=0?"var(--green)":"var(--red)"}">${F.chg(avg)}</span></div>`;}).join("")}
+        </div>
+        <div class="sidebar-section">
+          <div class="sidebar-title" style="color:var(--green)">TOP BUY SIGNALS</div>
+          ${topBuys.map(t=>{const a=results[t.s];return`<div style="display:flex;justify-content:space-between;padding:2px 8px;cursor:pointer" onclick="openModal('${t.s}')"><span style="font-size:9px;color:var(--white);font-weight:500">${t.s}</span><div style="display:flex;gap:8px"><span style="font-size:8px;color:var(--green)">${(a.confidence*100).toFixed(0)}%</span><span style="font-size:8px;color:${a.ind.dayChg>=0?"var(--green)":"var(--red)"}">${F.chg(a.ind.dayChg)}</span></div></div>`;}).join("")}
+        </div>
+        <div class="sidebar-section">
+          <div class="sidebar-title" style="color:var(--red)">TOP SELL SIGNALS</div>
+          ${topSells.map(t=>{const a=results[t.s];return`<div style="display:flex;justify-content:space-between;padding:2px 8px;cursor:pointer" onclick="openModal('${t.s}')"><span style="font-size:9px;color:var(--white);font-weight:500">${t.s}</span><div style="display:flex;gap:8px"><span style="font-size:8px;color:var(--red)">${(a.confidence*100).toFixed(0)}%</span><span style="font-size:8px;color:${a.ind.dayChg>=0?"var(--green)":"var(--red)"}">${F.chg(a.ind.dayChg)}</span></div></div>`;}).join("")}
+        </div>
+        <div style="padding:8px">
+          <div class="sidebar-title" style="color:var(--amber);padding:0;margin-bottom:4px">MODEL SPEC</div>
+          <div style="font-size:8px;color:var(--dim);line-height:1.7">ARCH: 15→16→8→3<br>ACT: ReLU / Softmax<br>LOSS: Cross-Entropy + L2<br>OPT: SGD Mom=0.92 lr=0.008<br>EPOCHS: 35 BATCH: 16<br>LABELS: 5d fwd ret ±2%<br>SPLIT: 80/20 train/test<br>DATA: Bigpara→Foreks→Yahoo<br>REFRESH: ${mkt.isOpen?"Auto 60s":"Manual"}</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- STATUS BAR -->
+    <div class="statusbar">
+      <span style="font-size:7px;color:var(--muted)">BIST30 ML TERMINAL v5.0 · ${counts.total} MODELS · ${(state.dataSource || "multi-source").toUpperCase()} DATA · ${mkt.isOpen?"LIVE SESSION":"AFTER-MARKET ANALYSIS"} · CLICK ROW FOR DETAIL</span>
+      <span style="font-size:7px;color:var(--amber)">FOR EDUCATIONAL/RESEARCH PURPOSES ONLY — NOT FINANCIAL ADVICE</span>
+    </div>
+  `;
+}
+
+// ─── Modal ───
+function openModal(sym) {
+  const stock = BIST_MAP[sym]; const a = state.results[sym];
+  if (!stock || !a) return;
+  const ind = a.ind;
+  const overlay = document.createElement("div");
+  overlay.className = "modal-overlay";
+  overlay.onclick = (e) => { if(e.target===overlay) overlay.remove(); };
+  const sc = a.signal==="BUY"?"var(--green)":a.signal==="SELL"?"var(--red)":"var(--amber)";
+
+  const indRows = [
+    ["RSI (14)",F.n(ind.rsi,1),ind.rsi<30?"OVERSOLD":ind.rsi>70?"OVERBOUGHT":"NEUTRAL",ind.rsi<30?"var(--green)":ind.rsi>70?"var(--red)":"var(--dim)"],
+    ["Stochastic %K",F.n(ind.stoch.k,1),ind.stoch.k<20?"OVERSOLD":ind.stoch.k>80?"OVERBOUGHT":"NEUTRAL",ind.stoch.k<20?"var(--green)":ind.stoch.k>80?"var(--red)":"var(--dim)"],
+    ["Williams %R",F.n(ind.wr,1),ind.wr<-80?"OVERSOLD":ind.wr>-20?"OVERBOUGHT":"NEUTRAL",ind.wr<-80?"var(--green)":ind.wr>-20?"var(--red)":"var(--dim)"],
+    ["MACD Hist",F.n(ind.macd.hist,3),ind.macd.hist>0?"BULLISH":"BEARISH",ind.macd.hist>0?"var(--green)":"var(--red)"],
+    ["Bollinger %B",F.n(ind.bb.pctB,3),ind.bb.pctB<0.2?"LOWER":ind.bb.pctB>0.8?"UPPER":"MID",ind.bb.pctB<0.2?"var(--green)":ind.bb.pctB>0.8?"var(--red)":"var(--dim)"],
+    ["MA 20","₺"+F.p(ind.ma20),ind.price>(ind.ma20||0)?"ABOVE":"BELOW",ind.price>(ind.ma20||0)?"var(--green)":"var(--red)"],
+    ["MA 50","₺"+F.p(ind.ma50),ind.price>(ind.ma50||0)?"ABOVE":"BELOW",ind.price>(ind.ma50||0)?"var(--green)":"var(--red)"],
+    ["ATR %",F.chg(ind.atrPct),ind.atrPct>0.04?"HIGH VOL":"STABLE",ind.atrPct>0.04?"var(--red)":"var(--green)"],
+    ["5D Momentum",F.chg(ind.m5),ind.m5>0.01?"UP":ind.m5<-0.01?"DOWN":"FLAT",ind.m5>0.01?"var(--green)":ind.m5<-0.01?"var(--red)":"var(--dim)"],
+    ["Vol Ratio",F.n(ind.volRatio)+"x",ind.volRatio>1.5?"SURGE":"NORMAL",ind.volRatio>1.5?"var(--amber)":"var(--dim)"],
+  ];
+
+  overlay.innerHTML = `<div class="modal" onclick="event.stopPropagation()">
+    <div class="modal-bar">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span style="font-size:15px;font-weight:700;color:var(--amber)">${sym}.IS</span>
+        <span style="font-size:10px;color:var(--dim)">${stock.n}</span>
+        <span style="font-size:8px;color:var(--blue);background:rgba(66,165,245,0.07);padding:1px 5px;border-radius:1px">${stock.sec}</span>
+      </div>
+      <button onclick="this.closest('.modal-overlay').remove()" style="background:none;border:none;color:var(--dim);font-family:var(--f);font-size:11px;cursor:pointer">ESC ✕</button>
+    </div>
+    <div style="padding:14px">
+      <div style="display:flex;align-items:baseline;gap:12px;margin-bottom:14px">
+        <span style="font-size:28px;font-weight:700">₺${F.p(ind.price)}</span>
+        <span style="font-size:13px;font-weight:600;color:${ind.dayChg>=0?"var(--green)":"var(--red)"}">${F.chg(ind.dayChg)}</span>
+        ${sigBadge(a.signal,a.confidence)}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(5,1fr);background:var(--bg);border-radius:2px;padding:5px 8px;margin-bottom:12px">
+        ${[["OPEN",F.p(ind.open)],["HIGH",F.p(ind.high)],["LOW",F.p(ind.low)],["PREV",F.p(ind.prevClose)],["VOLUME",F.vol(ind.volume)]].map(([l,v])=>`<div style="text-align:center"><div style="font-size:7px;color:var(--amber);letter-spacing:0.8px;font-weight:600">${l}</div><div style="font-size:11px;font-weight:500;margin-top:1px">${v}</div></div>`).join("")}
+      </div>
+      <div style="background:var(--bg);border-radius:2px;padding:10px 12px;margin-bottom:12px">
+        <div style="font-size:8px;color:var(--amber);letter-spacing:1px;font-weight:600;margin-bottom:8px">NEURAL NETWORK SOFTMAX OUTPUT</div>
+        <div class="prob-bar" style="height:6px">${[["buy","var(--green)"],["hold","var(--amber)"],["sell","var(--red)"]].map(([k,c])=>`<div style="width:${a.probs[k]*100}%;background:${c}"></div>`).join("")}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px">
+          ${[["BUY",a.probs.buy,"var(--green)"],["HOLD",a.probs.hold,"var(--amber)"],["SELL",a.probs.sell,"var(--red)"]].map(([l,v,c])=>`<div style="text-align:center;background:${c}08;border-radius:1px;padding:5px 0"><div style="font-size:18px;font-weight:700;color:${c}">${(v*100).toFixed(1)}%</div><div style="font-size:7px;color:var(--dim);letter-spacing:1px">${l}</div></div>`).join("")}
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+        <div style="background:var(--bg);border-radius:2px;padding:10px 12px">
+          <div style="font-size:8px;color:var(--amber);letter-spacing:1px;font-weight:600;margin-bottom:6px">MODEL PERFORMANCE</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px">
+            <div><div style="font-size:16px;font-weight:700;color:${a.trainAcc>0.5?"var(--green)":"var(--red)"}">${F.pct(a.trainAcc)}</div><div style="font-size:7px;color:var(--dim)">TRAIN ACC</div></div>
+            <div><div style="font-size:16px;font-weight:700;color:${a.testAcc>0.4?"var(--cyan)":"var(--red)"}">${F.pct(a.testAcc)}</div><div style="font-size:7px;color:var(--dim)">TEST ACC</div></div>
+            <div><div style="font-size:12px">${a.trainN}</div><div style="font-size:7px;color:var(--dim)">TRAIN N</div></div>
+            <div><div style="font-size:12px">${a.testN}</div><div style="font-size:7px;color:var(--dim)">TEST N</div></div>
+          </div>
+        </div>
+        <div style="background:var(--bg);border-radius:2px;padding:10px 12px">
+          <div style="font-size:8px;color:var(--amber);letter-spacing:1px;font-weight:600;margin-bottom:6px">30-DAY PRICE</div>
+          ${spark(sym).replace('width="100"','width="300"').replace('height="26"','height="60"')}
+        </div>
+      </div>
+      <div style="background:var(--bg);border-radius:2px;padding:10px 12px">
+        <div style="font-size:8px;color:var(--amber);letter-spacing:1px;font-weight:600;margin-bottom:4px">TECHNICAL INDICATORS</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 16px">
+          ${indRows.map(([l,v,tag,tc])=>`<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid var(--bg2)"><span style="font-size:10px;color:var(--dim)">${l}</span><span style="font-size:10px"><span style="font-weight:500">${v}</span> <span style="font-size:8px;font-weight:600;color:${tc};margin-left:6px;letter-spacing:0.4px">${tag}</span></span></div>`).join("")}
+        </div>
+      </div>
+    </div>
+  </div>`;
+  document.body.appendChild(overlay);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA PIPELINE
+// ═══════════════════════════════════════════════════════════════
+async function fetchAndTrain() {
+  state.phase = "fetch";
+  state.progress = { msg: "FETCHING DATA — BIGPARA → FOREKS → YAHOO", pct: 10, detail: "Trying fastest source first..." };
+  render();
+
+  try {
+    const res = await fetch("/api/bist30?mode=full");
+    const json = await res.json();
+
+    state.progress = { msg: `DATA FROM ${(json.source || "unknown").toUpperCase()}`, pct: 40, detail: `${json.count} stocks loaded in ${json.elapsed}ms` };
+    state.dataSource = json.source || "unknown";
+    render();
+
+    const rawData = {};
+    for (const [sym, bars] of Object.entries(json.stocks)) {
+      rawData[sym] = bars;
+    }
+    state.rawData = rawData;
+    state.stats = { live: json.count };
+
+    // Train NNs
+    state.phase = "train";
+    const symbols = Object.keys(rawData);
+    const results = {};
+    for (let i = 0; i < symbols.length; i++) {
+      if (i % 5 === 0) {
+        state.progress = { msg: "TRAINING NEURAL NETWORKS", pct: 45 + Math.round((i / symbols.length) * 55), detail: symbols.slice(i, i + 5).join("  ") };
+        render();
+        await new Promise(r => setTimeout(r, 1));
+      }
+      const result = trainPipeline(rawData[symbols[i]]);
+      if (result) results[symbols[i]] = result;
+    }
+    state.results = results;
+    state.phase = "ready";
+    render();
+
+    setupAutoRefresh();
+
+  } catch (e) {
+    console.error("Fetch error:", e);
+    state.progress = { msg: "ERROR: Cannot reach API", pct: 0, detail: "Check Vercel deployment or server" };
+    render();
+  }
+}
+
+async function quickRefresh() {
+  try {
+    const res = await fetch("/api/bist30?mode=prices");
+    const json = await res.json();
+    state.dataSource = json.source || state.dataSource;
+    for (const [sym, info] of Object.entries(json.prices)) {
+      if (state.rawData[sym] && state.rawData[sym].length > 0) {
+        const last = state.rawData[sym][state.rawData[sym].length - 1];
+        last.c = info.price; last.o = info.open; last.h = info.high; last.l = info.low; last.v = info.volume;
+      }
+      if (state.results[sym]) {
+        state.results[sym].ind.price = info.price;
+        state.results[sym].ind.dayChg = info.change;
+        state.results[sym].ind.open = info.open;
+        state.results[sym].ind.high = info.high;
+        state.results[sym].ind.low = info.low;
+        state.results[sym].ind.volume = info.volume;
+        state.results[sym].ind.prevClose = info.prevClose;
+      }
+    }
+    render();
+  } catch (e) { console.error("Refresh error:", e); }
+}
+
+function setupAutoRefresh() {
+  if (refreshTimer) clearInterval(refreshTimer);
+  const mkt = getMarketStatus();
+  if (mkt.isOpen) {
+    refreshTimer = setInterval(() => {
+      if (getMarketStatus().isOpen) quickRefresh();
+      else { clearInterval(refreshTimer); refreshTimer = null; }
+    }, 60000); // Every 60 seconds
+  }
+}
+
+function fullRun() { fetchAndTrain(); }
+window.openModal = openModal;
+window.quickRefresh = quickRefresh;
+window.fullRun = fullRun;
+
+// Clock update
+setInterval(() => { if(state.phase==="ready") render(); }, 1000);
+
+// Start
+fetchAndTrain();
+</script>
+</body>
+</html>
